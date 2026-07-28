@@ -1,0 +1,4 @@
+interface:
+  display_name: "Google Flights Search"
+  short_description: "Compare detailed departing and returning fares"
+  default_prompt: "Use $google-flights-search to compare detailed departing and returning flight options for my trip."

@@ -1,0 +1,177 @@
+# Google Flights Search Skill
+
+Search, compare, and inspect Google Flights using a reusable agent skill backed by
+Python and Playwright, with interactive browser control as a fallback when Google
+changes its interface or blocks automation.
+
+## Install
+
+Install globally for Codex:
+
+```bash
+npx skills add rodionlim/google-flights-skill \
+  --skill google-flights-search \
+  --agent codex \
+  --global
+```
+
+For a non-interactive installation:
+
+```bash
+npx skills add rodionlim/google-flights-skill \
+  --skill google-flights-search \
+  --agent codex \
+  --global \
+  --yes
+```
+
+The skill will be available on the next agent turn. It can also be installed for
+another supported agent by changing `--agent codex`, or into the current project by
+omitting `--global`.
+
+### Runtime dependency
+
+The included search runner uses Python 3 and Playwright:
+
+```bash
+python3 -m pip install playwright
+python3 -m playwright install chromium
+```
+
+If Google Chrome or Microsoft Edge is already installed, the runner can use it with
+`--browser-channel chrome` or `--browser-channel msedge` without downloading
+Playwright's Chromium build.
+
+## What it does
+
+The skill turns natural-language travel requests into auditable Google Flights
+searches. It supports:
+
+- exact dates and flexible date windows
+- adults, children by age, infants in seats, and lap infants
+- up to seven origin and destination airports
+- economy, premium economy, business, and first class
+- preferred, allowed, and excluded airlines
+- budget-carrier and fare-product constraints such as ScootPlus
+- any stops, nonstop, one stop or fewer, or two stops or fewer
+- Google-ranked departing or returning flights
+- mixed-airline round trips and codeshares
+- aircraft, cabin, average legroom, amenities, emissions, and overnight offsets
+- date grids, price graphs, fare history, and Google's price guidance
+- baggage, duration, layover, airport-change, and self-transfer checks
+- price tracking, only after the user explicitly confirms the account-changing action
+
+It starts with the bundled Playwright runner. If that pass is incomplete, it guides
+the agent through an interactive browser or desktop-control fallback. It never
+bypasses CAPTCHAs and treats Google Flights as a live comparison source rather than a
+booking authority.
+
+## Example prompts
+
+### Flexible family trip
+
+> Find flights from Singapore to Taipei between 25 November and 2 December 2026.
+> The dates are flexible by two days. Optimize for cost for two adults, a
+> four-year-old, and a one-year-old traveling on an adult's lap. Avoid budget
+> carriers, but compare STARLUX, China Airlines, Singapore Airlines, and ScootPlus.
+
+The skill normalizes the travelers into Google's separate adult, child, and
+infant-on-lap controls, searches the date combinations, and flags anything it cannot
+verify—especially baggage or a fare product such as ScootPlus.
+
+### Top returning flights
+
+> Select Google's top departing flight and return up to five top returning flights.
+> Include the times, stops, aircraft, cabin, average legroom, amenities, and the
+> airline used on each leg.
+
+Returning results are always tied to the selected outbound. The skill preserves
+Google's displayed ranking and keeps mixed carriers leg-specific instead of
+flattening them into one airline label.
+
+In a live example search on 29 July 2026 for SIN–TPE, 25 November–2 December 2026, the
+selected outbound was China Airlines from 2:00 AM to 6:40 AM. The first two returns
+were both SGD 1,315 total round trip for four passengers:
+
+| Rank | Return flight | Schedule | Stops | Aircraft | Legroom |
+| --- | --- | --- | --- | --- | --- |
+| 1 | China Airlines CI753 | 8:20 AM–1:05 PM | Nonstop | Airbus A350 | 32 in |
+| 2 | China Airlines CI755 | 7:55 PM–12:40 AM +1 | Nonstop | Airbus A330 | 32 in |
+
+Those fares were observations from that run, not quotes or guarantees. Prices,
+availability, ranking, aircraft, and flight schedules can change.
+
+### Stops filter
+
+> Find the five cheapest compliant options, allowing one stop or fewer.
+
+Supported stop values are:
+
+```text
+any
+nonstop
+one-or-fewer
+two-or-fewer
+```
+
+The limit is applied to both outbound and return legs unless the user explicitly
+requests different limits.
+
+## Run the Python helper directly
+
+From the skill directory:
+
+```bash
+python3 scripts/google_flights.py \
+  --origin SIN \
+  --destination TPE \
+  --depart 2026-11-25 \
+  --return 2026-12-02 \
+  --flex-days 2 \
+  --adults 2 \
+  --child-age 4 \
+  --infants-on-lap 1 \
+  --airline STARLUX \
+  --airline "China Airlines" \
+  --airline "Singapore Airlines" \
+  --airline Scoot \
+  --exclude-budget \
+  --scoot-plus-only \
+  --currency SGD \
+  --stops any \
+  --output results.json
+```
+
+To select Google's first departing result and inspect five returning results:
+
+```bash
+python3 scripts/google_flights.py \
+  --origin SIN \
+  --destination TPE \
+  --depart 2026-11-25 \
+  --return 2026-12-02 \
+  --adults 2 \
+  --child-age 4 \
+  --infants-on-lap 1 \
+  --currency SGD \
+  --result-stage returning \
+  --select-departing-index 1 \
+  --top-results 5 \
+  --sort-by google \
+  --include-details
+```
+
+Use `python3 scripts/google_flights.py --help` for the full option list. Use
+`--dry-run` to inspect the normalized request and generated Google Flights URLs
+without opening a browser.
+
+## Output and safeguards
+
+The runner emits JSON containing the normalized search, attempted date combinations,
+source URLs, extracted flight cards, confidence level, warnings, and any selected
+departing-flight context.
+
+Google frequently changes its markup, so extraction can be incomplete. Always verify
+the final passenger mix, fare family, baggage allowance, operating carrier, and total
+price with the airline or booking provider before payment. This project does not book
+flights or enter payment details.
