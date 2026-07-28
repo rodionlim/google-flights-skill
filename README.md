@@ -6,12 +6,11 @@ changes its interface or blocks automation.
 
 ## Install
 
-Install globally for Codex:
+Install globally and select the target agent when prompted:
 
 ```bash
 npx skills add rodionlim/google-flights-skill \
   --skill google-flights-search \
-  --agent codex \
   --global
 ```
 
@@ -20,14 +19,13 @@ For a non-interactive installation:
 ```bash
 npx skills add rodionlim/google-flights-skill \
   --skill google-flights-search \
-  --agent codex \
   --global \
   --yes
 ```
 
-The skill will be available on the next agent turn. It can also be installed for
-another supported agent by changing `--agent codex`, or into the current project by
-omitting `--global`.
+The skill will be available on the next agent turn. Without `--yes`, the installer
+prompts you to select from detected agents. To install into the current project
+instead, omit `--global`.
 
 ### Runtime dependency
 
