@@ -52,7 +52,7 @@ searches. It supports:
 - up to seven origin and destination airports
 - economy, premium economy, business, and first class
 - preferred, allowed, and excluded airlines
-- budget-carrier and fare-product constraints such as ScootPlus
+- budget-carrier preferences and visible fare-product verification
 - any stops, nonstop, one stop or fewer, or two stops or fewer
 - Google-ranked departing or returning flights
 - mixed-airline round trips and codeshares
@@ -134,9 +134,7 @@ python3 scripts/google_flights.py \
   --airline STARLUX \
   --airline "China Airlines" \
   --airline "Singapore Airlines" \
-  --airline Scoot \
   --exclude-budget \
-  --scoot-plus-only \
   --currency SGD \
   --stops any \
   --output results.json

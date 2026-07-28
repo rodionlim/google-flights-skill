@@ -35,7 +35,6 @@ class GoogleFlightsTests(unittest.TestCase):
             exclude_airline=[],
             stops="nonstop",
             exclude_budget=True,
-            scoot_plus_only=True,
             bags=1,
             max_duration=8,
             result_stage="departing",
@@ -55,7 +54,7 @@ class GoogleFlightsTests(unittest.TestCase):
         self.assertEqual(spec.travelers.ticketed_count, 4)
         self.assertEqual(spec.travelers.passenger_count, 4)
         self.assertTrue(any("infant-in-seat" in warning for warning in warnings))
-        self.assertTrue(any("ScootPlus" in warning for warning in warnings))
+        self.assertTrue(any("Budget-carrier exclusion" in warning for warning in warnings))
 
     def test_flexible_date_grid_has_nine_pairs(self):
         spec, _ = gf.make_spec(self.make_args())

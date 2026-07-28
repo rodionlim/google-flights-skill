@@ -34,7 +34,7 @@ python3 scripts/google_flights.py \
   --depart 2026-11-25 --return 2026-12-02 \
   --flex-days 2 --adults 2 --child-age 4 --child-age 1 \
   --airline "STARLUX" --airline "China Airlines" \
-  --airline "Singapore Airlines" --scoot-plus-only \
+  --airline "Singapore Airlines" \
   --exclude-budget --currency SGD --output results.json
 ```
 

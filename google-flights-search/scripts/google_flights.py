@@ -132,7 +132,6 @@ class SearchSpec:
     exclude_airlines: tuple[str, ...] = ()
     stops: str = "any"
     exclude_budget: bool = False
-    scoot_plus_only: bool = False
     bags: int | None = None
     max_duration: int | None = None
 
@@ -387,7 +386,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Compatibility alias for --stops nonstop",
     )
     parser.add_argument("--exclude-budget", action="store_true")
-    parser.add_argument("--scoot-plus-only", action="store_true")
     parser.add_argument("--bags", type=int)
     parser.add_argument("--max-duration", type=int, help="Maximum itinerary duration in hours")
     parser.add_argument("--headed", action="store_true")
@@ -456,14 +454,11 @@ def make_spec(args: argparse.Namespace) -> tuple[SearchSpec, list[str]]:
         exclude_airlines=split_values(args.exclude_airline),
         stops=args.stops,
         exclude_budget=args.exclude_budget,
-        scoot_plus_only=args.scoot_plus_only,
         bags=args.bags,
         max_duration=args.max_duration,
     )
     if args.exclude_budget:
         warnings.append("Budget-carrier exclusion is a requested constraint, not a verified permanent airline classification.")
-    if args.scoot_plus_only:
-        warnings.append("ScootPlus must be verified after selecting a Scoot itinerary; airline-level results are insufficient.")
     return spec, warnings
 
 
@@ -688,8 +683,6 @@ def result_payload(
         unverified_filters.append("excluded airlines")
     if spec.exclude_budget:
         unverified_filters.append("budget-carrier exclusion")
-    if spec.scoot_plus_only:
-        unverified_filters.append("ScootPlus fare product")
     if spec.bags is not None:
         unverified_filters.append("bag-inclusive pricing")
     if spec.max_duration:
