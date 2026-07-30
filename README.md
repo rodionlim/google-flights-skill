@@ -50,6 +50,18 @@ npx skills update google-flights-search --project
 Start a new agent turn after upgrading so it loads the updated skill instructions.
 Use `npx skills list` to inspect installed skills and their scope.
 
+Global updates refresh the tracked skill for every agent currently detected by the
+CLI, including OpenClaw when it is installed. To install or restore the skill for
+OpenClaw explicitly, run:
+
+```bash
+npx skills add rodionlim/google-flights-skill \
+  --skill google-flights-search \
+  --agent openclaw \
+  --global \
+  --yes
+```
+
 ### Runtime dependency
 
 The included search runner uses Python 3 and Playwright:
