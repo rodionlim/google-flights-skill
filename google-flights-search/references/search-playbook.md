@@ -104,6 +104,12 @@ codeshare’s marketing airline from its operating airline when Google exposes b
 
 The automation runner returns a natural-language Google Flights URL that can be reused interactively. In the browser:
 
+- Treat “No results returned” plus “Oops, something went wrong” as a Google
+  application error, not evidence that no itinerary exists. The runner retries
+  Google’s Reload action once; use interactive Chrome if `transient-error` persists.
+- Do not blame passenger-click timing when the error was visible before those
+  controls were changed.
+
 1. Dismiss only ordinary consent dialogs; never bypass bot checks.
 2. Confirm all traveler chips individually.
 3. Confirm dates and route after every major filter change.

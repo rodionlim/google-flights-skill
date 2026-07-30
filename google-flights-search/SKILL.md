@@ -82,11 +82,20 @@ The script’s `confidence` is evidence quality, not fare quality:
 
 - `high`: structured price-bearing cards were extracted.
 - `medium`: relevant page text and prices were found but card structure was weak.
-- `low`: blocked page, consent/captcha, missing results, or unverifiable passenger/filter state.
+- `low`: blocked page, Google application error, missing results, or unverifiable passenger/filter state.
 
 Treat `low` confidence, an empty itinerary list, a suspiciously generic page, or an unverified critical filter as an automation failure.
+When Google shows “No results returned” together with “Oops, something went wrong,”
+the runner uses Google’s Reload action once. If the page still fails, it reports
+`transient-error`; do not interpret that state as no flights being available. This
+error can arrive from Google’s shopping backend before passenger interaction, so
+adding arbitrary delays between passenger clicks is not a reliable fix.
 
 ## Fall back interactively
+
+Fall back after `transient-error`, `blocked`, low-confidence empty results, or any
+critical unverified passenger/filter state. Do not repeatedly reload the standalone
+Playwright session.
 
 When the first pass is ineffective:
 

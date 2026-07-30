@@ -64,7 +64,8 @@ class GoogleFlightsTests(unittest.TestCase):
         spec, _ = gf.make_spec(self.make_args())
         query = spec.query(spec.depart, spec.return_date)
         self.assertIn("Flights to TPE from SIN", query)
-        self.assertIn("4 passengers economy", query)
+        self.assertNotIn("passengers", query)
+        self.assertIn("economy", query)
         self.assertIn("nonstop", query)
         self.assertIn("curr=SGD", spec.url(spec.depart, spec.return_date))
 
@@ -174,7 +175,54 @@ class GoogleFlightsTests(unittest.TestCase):
         )
         self.assertEqual(spec.travelers.ticketed_count, 3)
         self.assertEqual(spec.travelers.passenger_count, 4)
-        self.assertIn("4 passengers", spec.query(spec.depart, spec.return_date))
+        self.assertNotIn("passengers", spec.query(spec.depart, spec.return_date))
+
+    def test_reads_google_passenger_counter_text(self):
+        class Counter:
+            def inner_text(self, timeout):
+                self.assert_timeout = timeout
+                return "Remove infant on lap\n1\n1\nAdd infant on lap"
+
+        counter = Counter()
+        self.assertEqual(gf.passenger_counter_value(counter), 1)
+        self.assertEqual(counter.assert_timeout, 2000)
+
+    def test_google_oops_is_transient_error_not_no_results(self):
+        status, confidence, warnings = gf.classify_page(
+            "Search results No results returned. Oops, something went wrong. Reload",
+            [],
+        )
+        self.assertEqual(status, "transient-error")
+        self.assertEqual(confidence, "low")
+        self.assertTrue(any("interactive Chrome fallback" in warning for warning in warnings))
+
+    def test_plain_no_results_without_reload_is_not_transient(self):
+        status, _, _ = gf.classify_page("No results returned.", [])
+        self.assertEqual(status, "no-results")
+
+    def test_verified_travelers_do_not_require_manual_handoff(self):
+        args = self.make_args(
+            child_age=[4],
+            infants_on_lap=1,
+            infants_in_seat=0,
+            airline=[],
+            exclude_budget=False,
+            bags=None,
+            max_duration=None,
+            stops="any",
+        )
+        spec, warnings = gf.make_spec(args)
+        attempt = gf.Attempt(
+            spec.depart.isoformat(),
+            spec.return_date.isoformat(),
+            spec.url(spec.depart, spec.return_date),
+            "ok",
+            "high",
+            travelers_verified=True,
+        )
+        payload = gf.result_payload(spec, warnings, [attempt], False, args)
+        self.assertNotIn("exact passenger categories", payload["unverified_filters"])
+        self.assertFalse(payload["manual_handoff"]["required"])
 
 
 if __name__ == "__main__":

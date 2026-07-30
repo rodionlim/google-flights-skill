@@ -27,6 +27,29 @@ The skill will be available on the next agent turn. Without `--yes`, the install
 prompts you to select from detected agents. To install into the current project
 instead, omit `--global`.
 
+## Upgrade
+
+Upgrade a globally installed copy to the latest version:
+
+```bash
+npx skills update google-flights-search --global
+```
+
+Skip the confirmation prompt when running non-interactively:
+
+```bash
+npx skills update google-flights-search --global --yes
+```
+
+If the skill was installed only in the current project, use:
+
+```bash
+npx skills update google-flights-search --project
+```
+
+Start a new agent turn after upgrading so it loads the updated skill instructions.
+Use `npx skills list` to inspect installed skills and their scope.
+
 ### Runtime dependency
 
 The included search runner uses Python 3 and Playwright:
@@ -63,6 +86,14 @@ It starts with the bundled Playwright runner. If that pass is incomplete, it gui
 the agent through an interactive browser or desktop-control fallback. It never
 bypasses CAPTCHAs and treats Google Flights as a live comparison source rather than a
 booking authority.
+
+## Troubleshooting
+
+Standalone Playwright can occasionally receive Google's generic “Oops, something
+went wrong” state while the same search works in an established interactive Chrome
+session. See [Playwright and Google Flights `ErrorResponse`](docs/playwright-google-flights-error.md)
+for the captured network evidence, tests performed, session/cookie hypothesis,
+current fallback behavior, and trace reproduction steps.
 
 ## Example prompts
 

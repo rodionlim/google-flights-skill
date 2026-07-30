@@ -62,6 +62,10 @@ BLOCK_PATTERNS = (
     "automated queries",
     "before you continue to google",
 )
+TRANSIENT_ERROR_PATTERNS = (
+    "oops, something went wrong",
+    "no results returned",
+)
 
 
 @dataclass(frozen=True)
@@ -156,7 +160,11 @@ class SearchSpec:
             phrase += f" through {return_date.isoformat()}"
         else:
             phrase += " one way"
-        phrase += f" {self.travelers.passenger_count} passengers {self.cabin}"
+        # Google treats a natural-language total such as "4 passengers" as four
+        # adults, and currently ignores category phrases such as "1 infant on
+        # lap". The Playwright pass sets and verifies every passenger counter
+        # after navigation instead.
+        phrase += f" {self.cabin}"
         stop_phrases = {
             "nonstop": " nonstop",
             "one-or-fewer": " 1 stop or fewer",
@@ -177,6 +185,8 @@ class Attempt:
     search_url: str
     status: str
     confidence: str
+    travelers_verified: bool = False
+    transient_retries: int = 0
     result_stage: str = "departing"
     selected_departing: dict[str, Any] | None = None
     paired_itineraries: list[dict[str, Any]] = field(default_factory=list)
@@ -348,11 +358,27 @@ def classify_page(body: str, cards: list[dict[str, Any]]) -> tuple[str, str, lis
         return "blocked", "low", ["Google presented a consent or bot-check page; use interactive fallback."]
     if cards:
         return "ok", "high", warnings
+    if has_transient_google_error(body):
+        return (
+            "transient-error",
+            "low",
+            [
+                "Google Flights returned its generic application error instead of results; "
+                "use the interactive Chrome fallback."
+            ],
+        )
     if PRICE_RE.search(body) and ("flight" in lowered or "depart" in lowered):
         warnings.append("Prices were visible, but structured itinerary cards were not reliably extracted.")
         return "partial", "medium", warnings
     warnings.append("No trustworthy flight-price results were extracted.")
     return "no-results", "low", warnings
+
+
+def has_transient_google_error(body: str) -> bool:
+    lowered = body.casefold()
+    return TRANSIENT_ERROR_PATTERNS[0] in lowered or (
+        TRANSIENT_ERROR_PATTERNS[1] in lowered and "reload" in lowered
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -578,6 +604,122 @@ def dismiss_consent(page: Any) -> None:
             continue
 
 
+def passenger_counter_value(group: Any) -> int:
+    values = {
+        int(value)
+        for value in re.findall(r"(?m)^\s*(\d+)\s*$", group.inner_text(timeout=2000))
+    }
+    if len(values) != 1:
+        raise RuntimeError(f"could not read passenger counter from {sorted(values)}")
+    return values.pop()
+
+
+def set_passenger_counter(
+    dialog: Any,
+    *,
+    group_label: str,
+    remove_label: str,
+    add_label: str,
+    target: int,
+    minimum: int = 0,
+) -> None:
+    remove = dialog.get_by_role("button", name=remove_label, exact=True)
+    add = dialog.get_by_role("button", name=add_label, exact=True)
+    if remove.count() != 1 or add.count() != 1:
+        raise RuntimeError(f"Google's passenger controls changed for {group_label}")
+
+    while remove.is_enabled():
+        remove.click(timeout=2000)
+    for _ in range(target - minimum):
+        if not add.is_enabled():
+            raise RuntimeError(f"Google would not allow {target} for {group_label}")
+        add.click(timeout=2000)
+
+    group = dialog.get_by_label(group_label, exact=True)
+    if group.count() != 1:
+        raise RuntimeError(f"Google's passenger counter changed for {group_label}")
+    observed = passenger_counter_value(group)
+    if observed != target:
+        raise RuntimeError(
+            f"passenger verification failed for {group_label}: "
+            f"requested {target}, observed {observed}"
+        )
+
+
+def configure_travelers(page: Any, travelers: Travelers, timeout_ms: int) -> None:
+    passenger_button = page.get_by_role(
+        "button",
+        name=re.compile(r"\d+\s+passengers?, change number of passengers\.?", re.IGNORECASE),
+    )
+    if passenger_button.count() != 1:
+        raise RuntimeError("Google's passenger selector was not uniquely available")
+    passenger_button.click(timeout=timeout_ms)
+
+    dialog = page.get_by_role("dialog", name="Number of passengers", exact=True)
+    dialog.wait_for(state="visible", timeout=timeout_ms)
+    counters = (
+        (
+            "Number of adult passengers",
+            "Remove adult",
+            "Add adult",
+            travelers.adults,
+            1,
+        ),
+        (
+            "Number of children aged 2 to 11",
+            "Remove child aged 2 to 11",
+            "Add child aged 2 to 11",
+            len(travelers.children),
+            0,
+        ),
+        (
+            "Number of infants in their own seat",
+            "Remove infant in seat",
+            "Add infant in seat",
+            travelers.infants_in_seat,
+            0,
+        ),
+        (
+            "Number of infants on lap",
+            "Remove infant on lap",
+            "Add infant on lap",
+            travelers.infants_on_lap,
+            0,
+        ),
+    )
+    for group_label, remove_label, add_label, target, minimum in counters:
+        set_passenger_counter(
+            dialog,
+            group_label=group_label,
+            remove_label=remove_label,
+            add_label=add_label,
+            target=target,
+            minimum=minimum,
+        )
+
+    done = dialog.get_by_role("button", name="Done", exact=True)
+    if done.count() != 1:
+        raise RuntimeError("Google's passenger dialog did not expose a unique Done button")
+    done.click(timeout=timeout_ms)
+    dialog.wait_for(state="hidden", timeout=timeout_ms)
+
+
+def retry_transient_google_error(page: Any, settle_ms: int, timeout_ms: int) -> bool:
+    """Use Google's own Reload action once when its flight backend returns an error."""
+    page.wait_for_timeout(settle_ms)
+    body = compact(page.locator("body").inner_text(timeout=timeout_ms))
+    if not has_transient_google_error(body):
+        return False
+
+    reload_button = page.get_by_role("button", name="Reload", exact=True)
+    if reload_button.count() == 1 and reload_button.is_visible():
+        reload_button.click(timeout=timeout_ms)
+    else:
+        page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
+    page.wait_for_timeout(settle_ms)
+    return True
+
+
 def run_browser(spec: SearchSpec, args: argparse.Namespace) -> list[Attempt]:
     try:
         from playwright.sync_api import sync_playwright
@@ -608,7 +750,17 @@ def run_browser(spec: SearchSpec, args: argparse.Namespace) -> list[Attempt]:
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=args.timeout * 1000)
                 dismiss_consent(page)
-                page.wait_for_timeout(int(args.settle_seconds * 1000))
+                configure_travelers(page, spec.travelers, args.timeout * 1000)
+                attempt.travelers_verified = True
+                if retry_transient_google_error(
+                    page,
+                    int(args.settle_seconds * 1000),
+                    args.timeout * 1000,
+                ):
+                    attempt.transient_retries = 1
+                    attempt.warnings.append(
+                        "Google Flights returned its generic error; its Reload action was tried once."
+                    )
                 attempt.title = page.title()
                 attempt.result_stage = args.result_stage
                 if args.result_stage == "returning":
@@ -675,8 +827,8 @@ def result_payload(
     args: argparse.Namespace,
 ) -> dict[str, Any]:
     unverified_filters: list[str] = []
-    if spec.travelers.children or spec.travelers.infants_in_seat or spec.travelers.infants_on_lap:
-        unverified_filters.append("exact child and infant passenger categories")
+    if not attempts or any(not attempt.travelers_verified for attempt in attempts):
+        unverified_filters.append("exact passenger categories")
     if spec.airlines:
         unverified_filters.append("preferred/allowed airline selection")
     if spec.exclude_airlines:
@@ -692,6 +844,7 @@ def result_payload(
             "Google stops-control state; extracted cards were post-filtered from visible stop counts"
         )
     extraction_failed = any(attempt.confidence == "low" for attempt in attempts) or not attempts
+    transient_failed = any(attempt.status == "transient-error" for attempt in attempts)
     return {
         "observed_at": datetime.now(timezone.utc).isoformat(),
         "mode": "dry-run" if dry_run else "playwright",
@@ -716,6 +869,9 @@ def result_payload(
         "manual_handoff": {
             "required": extraction_failed or bool(unverified_filters),
             "reason": (
+                "Google Flights kept returning its generic application error after one retry."
+                if transient_failed
+                else
                 "Playwright extraction failed or was blocked."
                 if extraction_failed
                 else "The URL search produced comparison prices, but critical filters require visible UI verification."
