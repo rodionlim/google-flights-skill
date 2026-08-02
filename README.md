@@ -1,3 +1,6 @@
+npm warn exec The following package was not found and will be installed: prettier@3.9.6
+npm notice run npx
+npm notice run 'prettier' --stdin-filepath README.md
 # Google Flights Search Skill
 
 Search, compare, and inspect Google Flights using a reusable agent skill backed by
@@ -64,16 +67,37 @@ npx skills add rodionlim/google-flights-skill \
 
 ### Runtime dependency
 
-The included search runner uses Python 3 and Playwright:
+The included search runner uses Python 3 and Playwright in an isolated environment.
+Run the idempotent bootstrap once after installation or dependency updates:
 
 ```bash
-python3 -m pip install playwright
-python3 -m playwright install chromium
+cd /path/to/google-flights-search
+scripts/bootstrap_runtime.sh
 ```
 
-If Google Chrome or Microsoft Edge is already installed, the runner can use it with
-`--browser-channel chrome` or `--browser-channel msedge` without downloading
-Playwright's Chromium build.
+By default the environment is stored under `$XDG_CACHE_HOME` when set, otherwise at
+`~/.cache/google-flights-search/venv`, outside the installed skill directory. Override
+it with `GOOGLE_FLIGHTS_VENV=/durable/path/to/venv` when needed.
+The bootstrap reuses an existing valid environment, installs the Playwright version
+pinned in `requirements.txt`, installs Chromium, and verifies that Chromium launches.
+It does not install into externally managed system Python.
+
+Scheduled jobs must call `scripts/run_google_flights.sh` and must not run bootstrap,
+`uv venv`, package installation, browser installation, or use a `/tmp` venv. The
+runner performs a read-only preflight and distinguishes a missing Python package,
+missing Chromium binary, browser runtime failure, and a later Google Flights error.
+
+For an OpenClaw cron prompt, use this execution contract:
+
+> Resolve the installed `google-flights-search` skill directory dynamically and run
+> its `scripts/run_google_flights.sh` with the requested arguments. Do not create or
+> modify a virtual environment, install Python packages or browsers, use system
+> Python, or use a `/tmp` environment during this job. If runtime preflight fails,
+> report its category and stop; do not attempt an ad-hoc recovery installation.
+
+OpenClaw skill instructions may use its `{baseDir}` placeholder. Do not hardcode a
+path such as `/home/ubuntu/.agents/skills/google-flights-search` in a reusable cron
+prompt.
 
 ## What it does
 
@@ -134,10 +158,10 @@ In a live example search on 29 July 2026 for SIN–TPE, 25 November–2 December
 selected outbound was China Airlines from 2:00 AM to 6:40 AM. The first two returns
 were both SGD 1,315 total round trip for four passengers:
 
-| Rank | Return flight | Schedule | Stops | Aircraft | Legroom |
-| --- | --- | --- | --- | --- | --- |
-| 1 | China Airlines CI753 | 8:20 AM–1:05 PM | Nonstop | Airbus A350 | 32 in |
-| 2 | China Airlines CI755 | 7:55 PM–12:40 AM +1 | Nonstop | Airbus A330 | 32 in |
+| Rank | Return flight        | Schedule            | Stops   | Aircraft    | Legroom |
+| ---- | -------------------- | ------------------- | ------- | ----------- | ------- |
+| 1    | China Airlines CI753 | 8:20 AM–1:05 PM     | Nonstop | Airbus A350 | 32 in   |
+| 2    | China Airlines CI755 | 7:55 PM–12:40 AM +1 | Nonstop | Airbus A330 | 32 in   |
 
 Those fares were observations from that run, not quotes or guarantees. Prices,
 availability, ranking, aircraft, and flight schedules can change.
@@ -163,7 +187,7 @@ requests different limits.
 From the skill directory:
 
 ```bash
-python3 scripts/google_flights.py \
+scripts/run_google_flights.sh \
   --origin SIN \
   --destination TPE \
   --depart 2026-11-25 \
@@ -184,7 +208,7 @@ python3 scripts/google_flights.py \
 To select Google's first departing result and inspect five returning results:
 
 ```bash
-python3 scripts/google_flights.py \
+scripts/run_google_flights.sh \
   --origin SIN \
   --destination TPE \
   --depart 2026-11-25 \
@@ -200,7 +224,7 @@ python3 scripts/google_flights.py \
   --include-details
 ```
 
-Use `python3 scripts/google_flights.py --help` for the full option list. Use
+Use `scripts/run_google_flights.sh --help` for the full option list. Use
 `--dry-run` to inspect the normalized request and generated Google Flights URLs
 without opening a browser.
 

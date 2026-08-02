@@ -725,8 +725,8 @@ def run_browser(spec: SearchSpec, args: argparse.Namespace) -> list[Attempt]:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
         raise RuntimeError(
-            "Playwright is missing. Install with `python3 -m pip install playwright` "
-            "then `python3 -m playwright install chromium`, or use interactive fallback."
+            "Playwright is missing from this interpreter. Run `scripts/bootstrap_runtime.sh` "
+            "once, then use `scripts/run_google_flights.sh`, or use interactive fallback."
         ) from exc
 
     attempts: list[Attempt] = []

@@ -26,10 +26,28 @@ Read [references/search-playbook.md](references/search-playbook.md) for family-f
 
 ## Run the Playwright first pass
 
-Use the bundled runner from the skill directory:
+Bootstrap the isolated runtime once after installation or a dependency update:
 
 ```bash
-python3 scripts/google_flights.py \
+scripts/bootstrap_runtime.sh
+```
+
+In OpenClaw instructions, resolve the installed skill with `{baseDir}` and invoke
+`{baseDir}/scripts/bootstrap_runtime.sh` or
+`{baseDir}/scripts/run_google_flights.sh`. Do not embed a username, home directory,
+or installation path.
+
+The bootstrap is idempotent. It stores the environment under `$XDG_CACHE_HOME` when
+set, otherwise under `~/.cache/google-flights-search/venv`. It installs the pinned
+dependencies from `requirements.txt`, installs Chromium, and runs a launch preflight.
+Set `GOOGLE_FLIGHTS_VENV` to override the environment location. Never create a venv
+inside the installed skill or under `/tmp`, and never use system Python package
+installation.
+
+Use the cron-safe bundled runner from the skill directory:
+
+```bash
+scripts/run_google_flights.sh \
   --origin SIN --destination TPE \
   --depart 2026-11-25 --return 2026-12-02 \
   --flex-days 2 --adults 2 --child-age 4 --child-age 1 \
@@ -57,7 +75,7 @@ control before treating a family fare as final.
 To preserve Google’s ranking and inspect expanded details:
 
 ```bash
-python3 scripts/google_flights.py ... \
+scripts/run_google_flights.sh ... \
   --result-stage returning --select-departing-index 1 \
   --top-results 5 --sort-by google --include-details
 ```
@@ -67,16 +85,20 @@ Interpret `--result-stage returning` in the context of an outbound selection. Us
 Otherwise, select Google’s first top departing flight and state that assumption. A
 different outbound selection can produce different return choices and total prices.
 
-Install the dependency only when missing:
+Do not run bootstrap, `uv venv`, `uv pip`, `pip`, or Playwright browser installation
+inside a cron job. Cron must call `scripts/run_google_flights.sh` directly. The
+runner performs no installation and exits with an actionable error when the
+isolated runtime is missing or unhealthy. Start with `--dry-run` when checking
+normalization or URLs. Use `--headed` if consent or locale prompts are likely. Use
+`--help` for all options.
 
-```bash
-python3 -m pip install playwright
-python3 -m playwright install chromium
-```
+Interpret preflight failures separately from Google results:
 
-Do not install packages or browsers without permission when the environment requires approval. Start with `--dry-run` when checking normalization or URLs. Use `--headed` if consent or locale prompts are likely. Use `--help` for all options.
-If Google Chrome or Microsoft Edge is already installed, `--browser-channel chrome` or
-`--browser-channel msedge` can avoid downloading Playwright's Chromium build.
+- `missing-python-package` (exit 10): rerun bootstrap outside cron.
+- `missing-browser-binary` (exit 11): rerun bootstrap to install Chromium.
+- `browser-runtime-failure` (exit 12): fix host libraries or sandbox permissions.
+- `transient-error` in the search JSON: Playwright ran, but Google Flights failed;
+  use the interactive fallback.
 
 The script’s `confidence` is evidence quality, not fare quality:
 
